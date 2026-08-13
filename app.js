@@ -10,9 +10,16 @@ const projectRoutes = require("./routes/projectRoutes");
 const organizationRoutes = require("./routes/organizationRoutes");
 const errorMiddleware = require("./middleware/errorMiddleware");
 const loggerMiddleware = require("./middleware/loggerMiddleware");
+const requestIdMiddleware = require("./middleware/requestIdMiddleware");
+const healthRoutes = require("./routes/healthRoutes");
 
 const app = express();
+const mongoose = require("mongoose");
 
+app.get("/debug/disconnect", async (req, res) => {
+  await mongoose.disconnect();
+  res.send("MongoDB disconnected");
+});
 app.use(express.json());
 app.use(cookieParser());
 
@@ -26,15 +33,18 @@ app.use(
 );
 
 app.use(helmet());
+app.use(requestIdMiddleware);
 app.use(loggerMiddleware);
 
 app.use(userRoutes);
 app.use("/projects", projectRoutes);
 app.use("/organizations", organizationRoutes);
+app.use(healthRoutes);
 
 app.get("/", (req, res) => {
   res.send("Welcome to ForgeOps");
 });
+
 
 app.use(errorMiddleware);
 

@@ -1,30 +1,47 @@
-function loggerMiddleware(req, res, next) {
+const pinoHttp = require("pino-http");
+const logger = require("../config/logger");
 
-    const start = Date.now()
+const loggerMiddleware = pinoHttp({
+  logger,
+   
+  customProps(req) {
+  return {
+    requestId: req.requestId,
+    userId: req.user?._id || req.user?.id || null,
+  };
+},
 
-    res.on("finish", () => {
+  customLogLevel(req, res, err) {
+    if (err || res.statusCode >= 500) return "error";
+    if (res.statusCode >= 400) return "warn";
+    return "info";
+  },
 
-        const duration = Date.now() - start
-        const timestamp = new Date().toISOString()
+  customSuccessMessage(req, res) {
+    return `${req.method} ${req.url} completed`;
+  },
 
-        const user =
-            req.user?.id ||
-            (res.statusCode === 401 ? "Unauthorized" : "Guest")
+  customErrorMessage(req, res, err) {
+    return err ? err.message : `${req.method} ${req.url} failed`;
+  },
 
-        let level = "INFO"
+  
 
-        if (res.statusCode >= 500) {
-            level = "ERROR"
-        } else if (res.statusCode >= 400) {
-            level = "WARN"
-        }
+  serializers: {
+    req(req) {
+      return {
+        method: req.method,
+        url: req.url,
+        ip: req.ip,
+      };
+    },
 
-        console.log(
-            `[${timestamp}] [${level}] ${req.method} ${req.originalUrl} | User: ${user} | Status: ${res.statusCode} | ${duration}ms`
-        )
-    })
+    res(res) {
+      return {
+        statusCode: res.statusCode,
+      };
+    },
+  },
+});
 
-    next()
-}
-
-module.exports = loggerMiddleware
+module.exports = loggerMiddleware;

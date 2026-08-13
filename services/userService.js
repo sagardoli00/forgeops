@@ -19,6 +19,11 @@ const registerUser = async ({ name, email, password }) => {
     if (existingUser) throw new AppError("Email already registered", 409)
 
     const user = await User.create({ name, email, password: await bcrypt.hash(password, 10) })
+    if (process.env.NODE_ENV === "development") {
+    user.isVerified = true;
+    await user.save();
+    return user;
+    }
     const verificationToken = generateRandomToken()
     user.verificationToken = hashToken(verificationToken)
     user.verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000)

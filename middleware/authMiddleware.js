@@ -18,9 +18,13 @@ const token = authHeader.split(" ")[1]
 
     const decoded = jwt.verify(token, config.jwtSecret)
 
-req.user = decoded
+req.user = decoded;
 
-next()
+req.log = req.log.child({
+  userId: decoded.id || decoded._id,
+});
+
+next();
 
 } catch (error) {
 

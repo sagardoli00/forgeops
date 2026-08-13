@@ -1,6 +1,7 @@
 const Project = require("../models/project")
 const AppError = require("../utils/AppError")
 const { uploadToCloudinary } = require("./uploadService")
+const logger = require("../config/logger");
 
 const createProject = async ({ projectData, userId }) => {
     const existingProject = await Project.findOne({ owner: userId, title: projectData.title })
@@ -11,6 +12,12 @@ const createProject = async ({ projectData, userId }) => {
 
     const project = new Project({ ...projectData, owner: userId })
     await project.save()
+    
+    logger.info({
+        event: "project.created",
+        projectId: project._id,
+        ownerId: userId
+    }, "Project created successfully")
 
     return project
 }
