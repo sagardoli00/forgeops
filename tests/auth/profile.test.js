@@ -23,6 +23,59 @@ describe("GET /profile", () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.user.id).toBe(dbUser._id.toString());
+    expect(res.body.user).toEqual({
+      id: dbUser._id.toString(),
+      name: userData.name,
+      email: userData.email,
+      isVerified: true,
+      profileImage: {
+        publicId: null,
+        url: null,
+      },
+    });
+    expect(res.body.user.password).toBeUndefined();
+    expect(res.body.user.refreshTokens).toBeUndefined();
+    expect(res.body.user.verificationToken).toBeUndefined();
+    expect(res.body.user.passwordResetToken).toBeUndefined();
+  });
+
+  test("should return updated profile image metadata when present", async () => {
+    const { accessToken, user } = await loginUser({
+      email: "avatar@test.com",
+    });
+
+    user.profileImage = {
+      publicId: "forgeops/profile-images/avatar-1",
+      url: "https://example.com/avatar-1.jpg",
+    };
+    await user.save();
+
+    const res = await request(app)
+      .get("/profile")
+      .set("Authorization", `Bearer ${accessToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.user.profileImage).toEqual({
+      publicId: "forgeops/profile-images/avatar-1",
+      url: "https://example.com/avatar-1.jpg",
+    });
+  });
+
+  test("should return 404 when the authenticated user no longer exists", async () => {
+    const { accessToken, user } = await loginUser({
+      email: "deleted@test.com",
+    });
+
+    await User.findByIdAndDelete(user._id);
+
+    const res = await request(app)
+      .get("/profile")
+      .set("Authorization", `Bearer ${accessToken}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBe("User not found");
   });
 
   test("should reject request without an access token", async () => {

@@ -80,8 +80,36 @@ const removeMemberValidator = [
         .withMessage("Invalid member id")
 ];
 
+const organizationIdParamValidator = [
+    param("organizationId")
+        .isMongoId()
+        .withMessage("Invalid organization id")
+];
+
+const updateOrganizationValidator = [
+    param("organizationId")
+        .isMongoId()
+        .withMessage("Invalid organization id"),
+
+    body("name")
+        .optional()
+        .trim()
+        .notEmpty()
+        .withMessage("Organization name cannot be empty")
+        .isLength({ min: 3, max: 100 })
+        .withMessage("Organization name must be between 3 and 100 characters"),
+
+    body("description")
+        .optional()
+        .trim()
+        .isLength({ max: 500 })
+        .withMessage("Description cannot exceed 500 characters")
+];
+
 module.exports = {
     createOrganizationValidator,
+    organizationIdParamValidator,
+    updateOrganizationValidator,
     getOrganizationMembersValidator,
     inviteMemberValidator,
     acceptInvitationValidator,

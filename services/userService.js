@@ -154,6 +154,21 @@ const resetPassword = async ({ token, password }) => {
     await user.save()
 }
 
+const getProfile = async ({ userId }) => {
+    const user = await User.findById(userId).select(
+        "name email isVerified profileImage"
+    )
+    if (!user) throw new AppError("User not found", 404)
+
+    return {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        isVerified: user.isVerified,
+        profileImage: user.profileImage || { publicId: null, url: null }
+    }
+}
+
 const uploadProfileImage = async ({ userId, file }) => {
     if (!file) throw new AppError("Please upload an image", 400)
 
@@ -165,4 +180,4 @@ const uploadProfileImage = async ({ userId, file }) => {
     return user.profileImage
 }
 
-module.exports = { registerUser, loginUser, refreshToken, logoutUser, logoutAllDevices, verifyEmail, forgotPassword, resetPassword, uploadProfileImage }
+module.exports = { registerUser, loginUser, refreshToken, logoutUser, logoutAllDevices, verifyEmail, forgotPassword, resetPassword, getProfile, uploadProfileImage }

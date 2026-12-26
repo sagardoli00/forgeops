@@ -7,6 +7,8 @@ const router = express.Router();
 
 const {
     createOrganizationValidator,
+    organizationIdParamValidator,
+    updateOrganizationValidator,
     getOrganizationMembersValidator,
     inviteMemberValidator,
     acceptInvitationValidator,
@@ -22,6 +24,36 @@ router.post(
     createOrganizationValidator,
     handleValidationErrors,
     organizationController.createOrganization
+);
+
+router.get(
+    "/",
+    authMiddleware,
+    organizationController.getUserOrganizations
+);
+
+router.get(
+    "/:organizationId",
+    authMiddleware,
+    organizationIdParamValidator,
+    handleValidationErrors,
+    organizationController.getOrganizationById
+);
+
+router.patch(
+    "/:organizationId",
+    authMiddleware,
+    updateOrganizationValidator,
+    handleValidationErrors,
+    organizationController.updateOrganization
+);
+
+router.delete(
+    "/:organizationId",
+    authMiddleware,
+    organizationIdParamValidator,
+    handleValidationErrors,
+    organizationController.deleteOrganization
 );
 
 router.get(

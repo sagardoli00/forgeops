@@ -35,6 +35,126 @@ const createOrganization = async ({ name, description, userId }) => {
     return organization;
 };
 
+const buildSlug = (name) =>
+    name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]/g, "")
+        .replace(/\s+/g, "-");
+
+const getUserOrganizations = async ({ userId }) => {
+    const memberships = await Membership.find({
+        user: userId,
+        status: "Active"
+    })
+        .populate("organization")
+        .sort({ createdAt: -1 });
+
+    return memberships
+        .filter((membership) => membership.organization)
+        .map((membership) => ({
+            ...membership.organization.toObject(),
+            role: membership.role,
+            membershipId: membership._id
+        }));
+};
+
+const getOrganizationById = async ({ organizationId, userId }) => {
+    const organization = await Organization.findById(organizationId);
+
+    if (!organization) {
+        throw new AppError("Organization not found", 404);
+    }
+
+    const membership = await Membership.findOne({
+        organization: organizationId,
+        user: userId
+    });
+
+    if (!membership) {
+        throw new AppError("Forbidden", 403);
+    }
+
+    return {
+        ...organization.toObject(),
+        role: membership.role,
+        membershipId: membership._id
+    };
+};
+
+const updateOrganization = async ({ organizationId, userId, name, description }) => {
+    const organization = await Organization.findById(organizationId);
+
+    if (!organization) {
+        throw new AppError("Organization not found", 404);
+    }
+
+    const membership = await Membership.findOne({
+        organization: organizationId,
+        user: userId
+    });
+
+    if (!membership) {
+        throw new AppError("Forbidden", 403);
+    }
+
+    if (membership.role !== "Owner" && membership.role !== "Admin") {
+        throw new AppError("Only owner or admin can update organization", 403);
+    }
+
+    if (name !== undefined) {
+        const slug = buildSlug(name);
+        const existingOrganization = await Organization.findOne({
+            slug,
+            _id: { $ne: organizationId }
+        });
+
+        if (existingOrganization) {
+            throw new AppError("Organization slug already exists", 409);
+        }
+
+        organization.name = name;
+        organization.slug = slug;
+    }
+
+    if (description !== undefined) {
+        organization.description = description;
+    }
+
+    await organization.save();
+
+    return {
+        ...organization.toObject(),
+        role: membership.role,
+        membershipId: membership._id
+    };
+};
+
+const deleteOrganization = async ({ organizationId, userId }) => {
+    const organization = await Organization.findById(organizationId);
+
+    if (!organization) {
+        throw new AppError("Organization not found", 404);
+    }
+
+    const membership = await Membership.findOne({
+        organization: organizationId,
+        user: userId
+    });
+
+    if (!membership) {
+        throw new AppError("Forbidden", 403);
+    }
+
+    if (membership.role !== "Owner") {
+        throw new AppError("Only the owner can delete the organization", 403);
+    }
+
+    await Membership.deleteMany({ organization: organizationId });
+    await Invitation.deleteMany({ organization: organizationId });
+    await organization.deleteOne();
+};
+
 const getOrganizationMembers = async ({ organizationId, userId }) => {
     const organization = await Organization.findById(organizationId);
 
@@ -268,6 +388,10 @@ const removeMember = async ({
 
 module.exports = {
     createOrganization,
+    getUserOrganizations,
+    getOrganizationById,
+    updateOrganization,
+    deleteOrganization,
     getOrganizationMembers,
     inviteMember,
     acceptInvitation,

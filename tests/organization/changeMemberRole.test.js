@@ -38,7 +38,7 @@ test("owner should change member role", async () => {
     });
 
     // Member accepts invitation
-    const { accessToken: memberToken } = await loginUser({
+    const { accessToken: memberToken, user: memberUser } = await loginUser({
         email: "member@test.com"
     });
 
@@ -50,8 +50,11 @@ test("owner should change member role", async () => {
         });
 
     const membership = await Membership.findOne({
-        organization: organizationId
+        organization: organizationId,
+        user: memberUser._id
     }).populate("user");
+
+    expect(membership.role).toBe("Member");
 
     const res = await request(app)
         .patch(`/organizations/${organizationId}/members/${membership._id}/role`)
@@ -66,4 +69,11 @@ test("owner should change member role", async () => {
     const updatedMembership = await Membership.findById(membership._id);
 
     expect(updatedMembership.role).toBe("Admin");
+
+    const ownerMembership = await Membership.findOne({
+        organization: organizationId,
+        role: "Owner"
+    });
+    expect(ownerMembership).not.toBeNull();
+    expect(ownerMembership._id.toString()).not.toBe(membership._id.toString());
 });

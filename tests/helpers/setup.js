@@ -1,19 +1,26 @@
 const mongoose = require("mongoose");
-
-const config = require("../../config/config");
+const {
+  getTestMongoUri,
+  assertSafeTestDatabase,
+  clearDatabase,
+} = require("./db");
 
 beforeAll(async () => {
-  await mongoose.connect(config.mongoUri);
+  const testMongoUri = getTestMongoUri();
+
+  if (mongoose.connection.readyState === 0) {
+    await mongoose.connect(testMongoUri);
+  }
+
+  assertSafeTestDatabase(mongoose.connection);
 });
 
 afterEach(async () => {
-  const collections = mongoose.connection.collections;
-
-  for (const key in collections) {
-    await collections[key].deleteMany({});
-  }
+  await clearDatabase();
 });
 
 afterAll(async () => {
-  await mongoose.connection.close();
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.connection.close();
+  }
 });

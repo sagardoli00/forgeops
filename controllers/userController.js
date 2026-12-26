@@ -67,9 +67,10 @@ const resetPassword = asyncHandler(async (req, res) => {
     res.status(200).json({ success: true, message: "Password reset successfully" })
 })
 
-const getProfile = (req, res) => {
-    res.json({ success: true, user: req.user })
-}
+const getProfile = asyncHandler(async (req, res) => {
+    const user = await userService.getProfile({ userId: req.user.id })
+    res.json({ success: true, user })
+})
 
 const uploadProfileImage = asyncHandler(async (req, res) => {
     const profileImage = await userService.uploadProfileImage({ userId: req.user.id, file: req.file })
