@@ -1,0 +1,24 @@
+# Deny everything at repo root by default.
+*
+
+# Allow only the Nginx configuration from deploy/.
+!deploy
+deploy/*
+!deploy/nginx.conf
+
+# Allow only the frontend source and lockfiles required for Vite build.
+!frontend
+frontend/*
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/public
+!frontend/src
+
+# Explicitly block secrets, host artifacts, and logs inside allowed trees.
+**/.env
+**/.env.*
+**/node_modules
+frontend/dist
+**/*.log
