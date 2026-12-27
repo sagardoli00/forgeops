@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  backend-verify:
+    name: Backend Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      mongodb:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --health-start-period 10s
+
+    env:
+      NODE_ENV: test
+      TEST_MONGO_URI: mongodb://127.0.0.1:27017/forgeops_test
+      JWT_SECRET: forgeops-ci-test-jwt-secret
+      CLIENT_URL: http://localhost:5173
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --include=optional
+
+      - name: Verify MongoDB readiness
+        run: |
+          node -e '
+            const mongoose = require("mongoose");
+            const uri = process.env.TEST_MONGO_URI;
+            (async () => {
+              await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+              const ping = await mongoose.connection.db.admin().ping();
+              if (ping.ok !== 1 || mongoose.connection.name !== "forgeops_test") {
+                throw new Error(`Unexpected MongoDB state: ok=${ping.ok}, db=${mongoose.connection.name}`);
+              }
+              console.log(`MongoDB ready: db=${mongoose.connection.name}`);
+              await mongoose.connection.close();
+            })().catch((err) => {
+              console.error(err.message);
+              process.exit(1);
+            });
+          '
+
+      - name: Run backend regression suite
+        run: npm test
+
+  docker-build-verify:
+    name: Docker Image Verification
+    needs: backend-verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      DOCKER_BUILDKIT: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build backend image
+        run: docker build -f Dockerfile -t "forgeops-api:${{ github.sha }}" .
+
+      - name: Build web image
+        run: docker build -f frontend/Dockerfile -t "forgeops-web:${{ github.sha }}" .
+
+      - name: Verify built images
+        run: |
+          docker image inspect "forgeops-api:${{ github.sha }}" --format '{{.RepoTags}} {{.Id}}'
+          docker image inspect "forgeops-web:${{ github.sha }}" --format '{{.RepoTags}} {{.Id}}'
+          docker run --rm --entrypoint sh "forgeops-web:${{ github.sha }}" -c "test -f /usr/share/nginx/html/index.html && test -d /usr/share/nginx/html/assets && test -f /etc/nginx/conf.d/default.conf"
