@@ -74,6 +74,7 @@ jobs:
   docker-build-verify:
     name: Docker Image Verification
     needs: backend-verify
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -95,3 +96,139 @@ jobs:
           docker image inspect "forgeops-api:${{ github.sha }}" --format '{{.RepoTags}} {{.Id}}'
           docker image inspect "forgeops-web:${{ github.sha }}" --format '{{.RepoTags}} {{.Id}}'
           docker run --rm --entrypoint sh "forgeops-web:${{ github.sha }}" -c "test -f /usr/share/nginx/html/index.html && test -d /usr/share/nginx/html/assets && test -f /etc/nginx/conf.d/default.conf"
+
+  docker-build-publish:
+    name: Docker Build, Verify & Publish
+    needs: backend-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      packages: write
+
+    env:
+      DOCKER_BUILDKIT: "1"
+      API_IMAGE: ghcr.io/sagardoli00/forgeops-api:${{ github.sha }}
+      WEB_IMAGE: ghcr.io/sagardoli00/forgeops-web:${{ github.sha }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build backend image
+        run: docker build -f Dockerfile -t "$API_IMAGE" .
+
+      - name: Build web image
+        run: docker build -f frontend/Dockerfile -t "$WEB_IMAGE" .
+
+      - name: Verify built images
+        run: |
+          docker image inspect "$API_IMAGE" --format '{{.RepoTags}} {{.Id}}'
+          docker image inspect "$WEB_IMAGE" --format '{{.RepoTags}} {{.Id}}'
+          docker run --rm --entrypoint sh "$WEB_IMAGE" -c "test -f /usr/share/nginx/html/index.html && test -d /usr/share/nginx/html/assets && test -f /etc/nginx/conf.d/default.conf"
+
+      - name: Authenticate to GHCR
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+
+      - name: Publish backend image
+        id: publish-api
+        run: |
+          if ! docker push "$API_IMAGE"; then
+            echo "push_status=unconfirmed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "push_status=pushed" >> "$GITHUB_OUTPUT"
+          REPO_DIGESTS=$(docker image inspect "$API_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          DIGEST=$(printf '%s\n' "$REPO_DIGESTS" | grep -m 1 "^${API_IMAGE%:*}@sha256:" || true)
+          if [ -z "$DIGEST" ]; then
+            echo "Failed to capture registry digest for $API_IMAGE; image was pushed and may already exist in GHCR" >&2
+            exit 1
+          fi
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Publish web image
+        id: publish-web
+        run: |
+          if ! docker push "$WEB_IMAGE"; then
+            echo "push_status=unconfirmed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "push_status=pushed" >> "$GITHUB_OUTPUT"
+          REPO_DIGESTS=$(docker image inspect "$WEB_IMAGE" --format '{{range .RepoDigests}}{{println .}}{{end}}')
+          DIGEST=$(printf '%s\n' "$REPO_DIGESTS" | grep -m 1 "^${WEB_IMAGE%:*}@sha256:" || true)
+          if [ -z "$DIGEST" ]; then
+            echo "Failed to capture registry digest for $WEB_IMAGE; image was pushed and may already exist in GHCR" >&2
+            exit 1
+          fi
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Log out from GHCR
+        id: logout
+        if: always()
+        run: docker logout ghcr.io
+
+      - name: Write release summary
+        id: release-summary
+        if: success()
+        run: |
+          {
+            echo "### ForgeOps GHCR Release Published"
+            echo ""
+            echo "- **Status:** Complete (both images published)"
+            echo "- **Commit SHA:** \`${{ github.sha }}\`"
+            echo "- **Backend Image:** \`$API_IMAGE\`"
+            echo "- **Backend Digest:** \`${{ steps.publish-api.outputs.digest }}\`"
+            echo "- **Web Image:** \`$WEB_IMAGE\`"
+            echo "- **Web Digest:** \`${{ steps.publish-web.outputs.digest }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write failure summary
+        if: failure() && (steps.publish-api.outcome != 'skipped' || steps.publish-web.outcome != 'skipped')
+        env:
+          API_OUTCOME: ${{ steps.publish-api.outcome }}
+          API_PUSH_STATUS: ${{ steps.publish-api.outputs.push_status }}
+          API_DIGEST: ${{ steps.publish-api.outputs.digest }}
+          WEB_OUTCOME: ${{ steps.publish-web.outcome }}
+          WEB_PUSH_STATUS: ${{ steps.publish-web.outputs.push_status }}
+          WEB_DIGEST: ${{ steps.publish-web.outputs.digest }}
+          LOGOUT_OUTCOME: ${{ steps.logout.outcome }}
+          SUMMARY_OUTCOME: ${{ steps.release-summary.outcome }}
+        run: |
+          describe_image() {
+            local label="$1"
+            local image="$2"
+            local outcome="$3"
+            local push_status="$4"
+            local digest="$5"
+
+            if [ "$outcome" = "success" ] && [ -n "$digest" ]; then
+              echo "- **${label}:** \`published (confirmed)\` — \`$digest\`"
+            elif [ "$push_status" = "pushed" ]; then
+              echo "- **${label}:** \`pushed — digest unconfirmed\` (\`$image\` may already exist in GHCR)"
+            elif [ "$outcome" = "skipped" ]; then
+              echo "- **${label}:** \`not attempted (skipped)\`"
+            else
+              echo "- **${label}:** \`push failed — remote state unconfirmed\` (\`$image\` may already exist in GHCR)"
+            fi
+          }
+
+          if [ "$API_OUTCOME" = "success" ] && [ -n "$API_DIGEST" ] && [ "$WEB_OUTCOME" = "success" ] && [ -n "$WEB_DIGEST" ]; then
+            STATUS="Failed after both images were published and confirmed (logout: \`${LOGOUT_OUTCOME}\`, release summary: \`${SUMMARY_OUTCOME}\`)"
+          else
+            STATUS="Failed — publication incomplete or unconfirmed"
+          fi
+
+          {
+            echo "### ForgeOps GHCR Release Failure Summary"
+            echo ""
+            echo "- **Status:** $STATUS"
+            echo "- **Commit SHA:** \`${{ github.sha }}\`"
+            describe_image "Backend Image" "$API_IMAGE" "$API_OUTCOME" "$API_PUSH_STATUS" "$API_DIGEST"
+            describe_image "Web Image" "$WEB_IMAGE" "$WEB_OUTCOME" "$WEB_PUSH_STATUS" "$WEB_DIGEST"
+            echo "- **GHCR Logout:** \`${LOGOUT_OUTCOME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
