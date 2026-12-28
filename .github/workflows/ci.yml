@@ -86,10 +86,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Build backend image
-        run: docker build -f Dockerfile -t "forgeops-api:${{ github.sha }}" .
+        run: docker build --provenance=false -f Dockerfile -t "forgeops-api:${{ github.sha }}" .
 
       - name: Build web image
-        run: docker build -f frontend/Dockerfile -t "forgeops-web:${{ github.sha }}" .
+        run: docker build --provenance=false -f frontend/Dockerfile -t "forgeops-web:${{ github.sha }}" .
 
       - name: Verify built images
         run: |
@@ -118,10 +118,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Build backend image
-        run: docker build -f Dockerfile -t "$API_IMAGE" .
+        run: docker build --provenance=false -f Dockerfile -t "$API_IMAGE" .
 
       - name: Build web image
-        run: docker build -f frontend/Dockerfile -t "$WEB_IMAGE" .
+        run: docker build --provenance=false -f frontend/Dockerfile -t "$WEB_IMAGE" .
 
       - name: Verify built images
         run: |
