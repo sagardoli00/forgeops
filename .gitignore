@@ -1,3 +1,4 @@
 node_modules/
 .env
 validator.log
+/.env.staging

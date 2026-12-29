@@ -1,0 +1,32 @@
+services:
+  forgeops:
+    image: "${API_IMAGE:?Set API_IMAGE}"
+    env_file:
+      - "${RUNTIME_ENV_FILE:?Set RUNTIME_ENV_FILE}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: "${WEB_IMAGE:?Set WEB_IMAGE}"
+    ports:
+      - "127.0.0.1:${WEB_PORT:?Set WEB_PORT}:80"
+    depends_on:
+      forgeops:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
