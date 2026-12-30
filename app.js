@@ -34,6 +34,13 @@ app.use(
 
 app.use(helmet());
 app.use(requestIdMiddleware);
+app.use((req, res, next) => {
+  res.setHeader(
+    "X-ForgeOps-Release",
+    process.env.FORGEOPS_RELEASE_SHA?.trim() || "unknown"
+  );
+  next();
+});
 app.use(loggerMiddleware);
 
 app.use(userRoutes);

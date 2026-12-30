@@ -25,6 +25,9 @@ COPY . .
 
 RUN chown -R forgeops:forgeops /app
 
+ARG RELEASE_SHA=unknown
+ENV FORGEOPS_RELEASE_SHA=${RELEASE_SHA}
+
 USER forgeops
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
