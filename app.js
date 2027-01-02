@@ -12,6 +12,7 @@ const errorMiddleware = require("./middleware/errorMiddleware");
 const loggerMiddleware = require("./middleware/loggerMiddleware");
 const requestIdMiddleware = require("./middleware/requestIdMiddleware");
 const healthRoutes = require("./routes/healthRoutes");
+const { isShuttingDown } = require("./utils/shutdown");
 
 const app = express();
 const mongoose = require("mongoose");
@@ -42,6 +43,24 @@ app.use((req, res, next) => {
   next();
 });
 app.use(loggerMiddleware);
+app.use((req, res, next) => {
+  if (!isShuttingDown()) {
+    return next();
+  }
+
+  res.setHeader("Connection", "close");
+  if (req.path === "/live") {
+    return next();
+  }
+  if (req.path === "/health") {
+    return res.status(503).json({ status: "unhealthy" });
+  }
+
+  return res.status(503).json({
+    success: false,
+    message: "Server is shutting down",
+  });
+});
 
 app.use(userRoutes);
 app.use("/projects", projectRoutes);

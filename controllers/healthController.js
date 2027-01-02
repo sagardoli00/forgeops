@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { isShuttingDown } = require("../utils/shutdown");
 
 const HEALTH_PING_TIMEOUT_MS = 1000;
 
@@ -9,7 +10,11 @@ function live(req, res) {
 }
 
 async function health(req, res) {
-    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    if (
+        isShuttingDown() ||
+        mongoose.connection.readyState !== 1 ||
+        !mongoose.connection.db
+    ) {
         return res.status(503).json({
             status: "unhealthy",
         });
